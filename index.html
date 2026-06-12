@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Retro Wordle</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&display=swap" rel="stylesheet">
+    <style>
+        :root {
+            /* 8-Bit Retro Vaporwave/Arcade Palette */
+            --color-correct: #00ff66;   /* Cyber Green */
+            --color-present: #ffcc00;   /* Arcade Yellow */
+            --color-absent: #333344;    /* Dark Slate */
+            --color-empty: #222233;     /* Deep Void */
+            --color-border: #ff007f;    /* Neon Pink */
+            --text-dark: #00ffff;       /* Cyan Glow Text */
+            --text-light: #000000;      /* Dark Shadow Text for revealed tiles */
+            --bg-color: #0d0d1a;        /* Retro Midnight Blue */
+            --font-retro: 'Press Start 2P', monospace;
+        }
+
+        * {
+            box-sizing: border-box;
+            margin: 0;
+            padding: 0;
+            font-family: var(--font-retro);
+            user-select: none;
+        }
+
+        body {
+            background-color: var(--bg-color);
+            color: var(--text-dark);
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            height: 100vh;
+            height: -webkit-fill-available;
+            overflow: hidden;
+            position: relative;
+        }
+
+        /* Scanlines layer for that authentic CRT Monitor feel */
+        body::before {
+            content: " ";
+            display: block;
+            position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 2;
+            background-size: 100% 4px, 6px 100%;
+            pointer-events: none;
+        }
+
+        header {
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            width: 100%;
+            height: 60px;
+            border-bottom: 3px double var(--color-border);
+            font-size: 16px;
+            font-weight: 700;
+            letter-spacing: 2px;
+            text-transform: uppercase;
+            text-shadow: 0 0 8px var(--color-border), 0 0 12px var(--color-border);
+            color: #ffffff;
+            z-index: 3;
+        }
+
+        #game-container {
+            flex: 1;
+            display: flex;
+            flex-direction: column;
+            justify-content: space-between;
+            align-items: center;
+            width: 100%;
+            max-width: 500px;
+            padding: 10px;
+            overflow: hidden;
+            z-index: 3;
+        }
+
+        /* Grid Styles */
+        #grid {
+            display: grid;
+            grid-template-rows: repeat(6, 1fr);
+            grid-gap: 8px;
+            padding: 10px;
+            width: 100%;
+            max-width: 340px;
+            aspect-ratio: 5 / 6;
+            margin: auto;
+        }
+
+        .grid-row {
+            display: grid;
+            grid-template-columns: repeat(5, 1fr);
+            grid-gap: 8px;
+        }
+
+        .tile {
+            width: 100%;
+            height: 100%;
+            border: 3px solid var(--color-empty);
+            background-color: rgba(13, 13, 26, 0.8);
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            font-size: 1.2rem;
+            font-weight: bold;
+            text-transform: uppercase;
+            transition: transform 0.25s linear;
+            backface-visibility: hidden;
+            box-shadow: inset 0 0 5px rgba(0, 255, 255, 0.2);
+        }
+
+        /* When a letter is typed, give it a subtle neon pink border pulse */
+        .tile[data-state="tardy"] {
+            border-color: var(--color-border);
+            color: #ffffff;
+            text-shadow: 0 0 5px var(--color-border);
+            animation: pop 0.1s ease-in-out;
+        }
+
+        /* Keyboard Styles */
+        #keyboard {
+            width: 100%;
+            display: flex;
+            flex-direction: column;
+            gap: 8px;
+            padding: 10px 0;
+        }
+
+        .keyboard-row {
+            display: flex;
+            justify-content: center;
+            width: 100%;
+            gap: 4px;
+        }
+
+        .key {
+            font-size: 10px; /* Reduced to safely fit pixel fonts on mobile */
+            font-weight: bold;
+            background-color: var(--color-empty);
+            color: var(--text-dark);
+            border: 2px solid #444466;
+            padding: 0;
+            height: 50px;
+            border-radius: 2px;
+            cursor: pointer;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            flex: 1;
+            text-transform: uppercase;
+            touch-action: manipulation;
+            box-shadow: 0 3px 0 #222233;
+        }
+
+        .key:active {
+            transform: translateY(3px);
+            box-shadow: none;
+        }
+
+        .key.wide {
+            flex: 1.6;
+            font-size: 8px;
+        }
+
+        /* Micro-feedback state colors with Arcade Glows */
+        .correct { 
+            background-color: var(--color-correct) !important; 
+            color: var(--text-light) !important; 
+            border-color: #ffffff !important; 
+            box-shadow: 0 0 15px var(--color-correct);
+        }
+        .present { 
+            background-color: var(--color-present) !important; 
+            color: var(--text-light) !important; 
+            border-color: #ffffff !important; 
+            box-shadow: 0 0 15px var(--color-present);
+        }
+        .absent { 
+            background-color: var(--color-absent) !important; 
+            color: rgba(255,255,255,0.3) !important; 
+            border-color: #222 !important; 
+            box-shadow: none !important;
+        }
+
+        @keyframes pop {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.15); }
+            100% { transform: scale(1); }
+        }
+
+        .flip {
+            transform: rotateX(90deg);
+        }
+
+        /* Modal / Message Overlay */
+        #overlay {
+            display: none;
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background-color: rgba(5, 5, 10, 0.85);
+            justify-content: center;
+            align-items: center;
+            z-index: 10;
+        }
+
+        .modal {
+            background-color: var(--color-empty);
+            border: 4px double var(--color-border);
+            padding: 30px;
+            text-align: center;
+            box-shadow: 0 0 30px var(--color-border);
+            max-width: 90%;
+            width: 320px;
+        }
+
+        .modal h2 {
+            margin-bottom: 20px;
+            font-size: 18px;
+            color: #ffffff;
+            text-shadow: 0 0 8px var(--color-border);
+        }
+
+        .modal p {
+            margin-bottom: 25px;
+            font-size: 10px;
+            line-height: 1.8;
+            color: var(--text-dark);
+        }
+
+        .modal button {
+            background-color: transparent;
+            color: var(--color-correct);
+            border: 2px dashed var(--color-correct);
+            padding: 12px 20px;
+            font-size: 11px;
+            font-weight: bold;
+            cursor: pointer;
+            text-transform: uppercase;
+        }
+
+        .modal button:hover {
+            background-color: var(--color-correct);
+            color: var(--text-light);
+            box-shadow: 0 0 15px var(--color-correct);
+        }
+
+        #toast {
+            position: fixed;
+            top: 12%;
+            left: 50%;
+            transform: translateX(-50%);
+            background-color: #ff0055;
+            color: #ffffff;
+            padding: 10px 15px;
+            border: 2px solid #ffffff;
+            font-size: 9px;
+            opacity: 0;
+            transition: opacity 0.2s ease-in-out;
+            z-index: 20;
+            pointer-events: none;
+            box-shadow: 0 0 15px #ff0055;
+        }
+    </style>
+</head>
+<body>
+
+    <header>_RETRO_WORDLE_</header>
+
+    <div id="game-container">
+        <div id="grid"></div>
+
+        <div id="keyboard">
+            <div class="keyboard-row">
+                <button class="key" data-key="q">q</button>
+                <button class="key" data-key="w">w</button>
+                <button class="key" data-key="e">e</button>
+                <button class="key" data-key="r">r</button>
+                <button class="key" data-key="t">t</button>
+                <button class="key" data-key="y">y</button>
+                <button class="key" data-key="u">u</button>
+                <button class="key" data-key="i">i</button>
+                <button class="key" data-key="o">o</button>
+                <button class="key" data-key="p">p</button>
+            </div>
+            <div class="keyboard-row">
+                <button class="key" data-key="a">a</button>
+                <button class="key" data-key="s">s</button>
+                <button class="key" data-key="d">d</button>
+                <button class="key" data-key="f">f</button>
+                <button class="key" data-key="g">g</button>
+                <button class="key" data-key="h">h</button>
+                <button class="key" data-key="j">j</button>
+                <button class="key" data-key="k">k</button>
+                <button class="key" data-key="l">l</button>
+            </div>
+            <div class="keyboard-row">
+                <button class="key wide" data-key="enter">Enter</button>
+                <button class="key" data-key="z">z</button>
+                <button class="key" data-key="x">x</button>
+                <button class="key" data-key="c">c</button>
+                <button class="key" data-key="v">v</button>
+                <button class="key" data-key="b">b</button>
+                <button class="key" data-key="n">n</button>
+                <button class="key" data-key="m">m</button>
+                <button class="key wide" data-key="backspace">DEL</button>
+            </div>
+        </div>
+    </div>
+
+    <div id="toast">ERROR: NO MATCH</div>
+
+    <div id="overlay">
+        <div class="modal">
+            <h2 id="modal-title">MISSION ACCOMPLISHED</h2>
+            <p id="modal-desc"></p>
+            <button id="play-again-btn">> CONTINUE</button>
+        </div>
+    </div>
+
+    <script>
+        // Curated word list matching the base version requirements
+        const WORD_LIST = [
+            "about", "above", "actor", "acute", "admit", "adopt", "adult", "after", "again", "agent", 
+            "agree", "ahead", "alarm", "album", "alert", "alike", "alive", "allow", "alone", "along", 
+            "alter", "among", "anger", "angle", "angry", "apart", "apple", "apply", "arena", "argue", 
+            "arise", "array", "arrow", "aside", "asset", "audio", "audit", "avoid", "award", "aware", 
+            "basic", "basis", "beach", "beard", "beast", "begin", "being", "below", "bench", "berry", 
+            "bible", "birth", "black", "blade", "blame", "blank", "blast", "blend", "blind", "blink", 
+            "block", "blood", "bloom", "blown", "blues", "blunt", "board", "boast", "bonus", "boost", 
+            "bound", "brain", "brake", "brand", "brave", "bread", "break", "breed", "brick", "bride", 
+            "brief", "bring", "brisk", "broad", "broke", "brown", "brush", "buyer", "cabin", "cable", 
+            "camel", "camp", "canal", "candy", "canon", "cargo", "carol", "carry", "carve", "catch", 
+            "cater", "cause", "cedar", "chain", "chair", "chalk", "champ", "chant", "chaos", "charm", 
+            "chart", "chase", "cheap", "cheat", "check", "cheek", "cheer", "chess", "chest", "chick", 
+            "chief", "child", "chill", "china", "chips", "choir", "chose", "chuck", "churn", "cigar", 
+            "claim", "clamp", "clash", "clasp", "class", "clean", "clear", "clerk", "click", "cliff", 
+            "climb", "cling", "clock", "clone", "close", "cloth", "cloud", "clown", "clump", "coach", 
+            "coast", "comic", "coral", "couch", "cough", "could", "count", "court", "cover", "craft", 
+            "crane", "crank", "crash", "crate", "crave", "crawl", "crazy", "cream", "crime", "cross", 
+            "crowd", "crown", "crude", "cruel", "cruise", "crush", "crust", "crypt", "cubic", "curry", 
+            "curse", "curve", "cycle", "daily", "dairy", "daisy", "dance", "dandy", "dealt", "death", 
+            "debut", "delay", "delta", "dense", "depot", "depth", "derby", "devil", "diary", "digit", 
+            "dirty", "ditch", "diver", "donor", "doubt", "dough", "dozen", "draft", "drain", "drama", 
+            "drank", "drawn", "dread", "dream", "dress", "dried", "drift", "drill", "drink", "drive", 
+            "drone", "drove", "drown", "drugs", "drunk", "dryer", "dusty", "dwarf", "dwell", "dying", 
+            "eager", "eagle", "early", "earth", "easel", "eight", "elbow", "elder", "elect", "elite", 
+            "elope", "elude", "email", "ember", "empty", "enemy", "enjoy", "enter", "entry", "equal", 
+            "equip", "erase", "error", "erupt", "essay", "ether", "ethic", "ethos", "evade", "event", 
+            "every", "exact", "exalt", "excel", "exert", "exile", "exist", "exit", "expel", "extra", 
+            "faint", "fairy", "faith", "false", "fancy", "fatal", "father", "fault", "favor", "feast", 
+            "felon", "fence", "ferry", "fetch", "fever", "fewer", "fiber", "field", "fiend", "fiery", 
+            "fifth", "fifty", "fight", "figure", "final", "first", "flash", "flask", "fleet", "flesh", 
+            "float", "flock", "flood", "floor", "flora", "flour", "flown", "fluid", "fluke", "flush", 
+            "flute", "focal", "focus", "foggy", "force", "forge", "forgo", "forth", "forty", "forum", 
+            "found", "foyer", "frail", "frame", "frank", "fraud", "freak", "fresh", "friar", "fried", 
+            "frill", "frisk", "front", "frost", "frown", "froze", "fruit", "fudge", "fully", "funny", 
+            "giant", "giddy", "gifts", "ghost", "gland", "glare", "glass", "glaze", "gleam", "glean", 
+            "glide", "gloom", "glory", "gloss", "glove", "gnome", "goose", "gorge", "grace", "grade", 
+            "graft", "grain", "grand", "grant", "grape", "graph", "grasp", "grass", "grate", "grave", 
+            "gravy", "graze", "great", "greed", "green", "greet", "grief", "grill", "grime", "grimy", 
+            "grind", "gripe", "grost", "gross", "group", "grove", "growl", "grown", "grows", "guard", 
+            "guess", "guest", "guide", "guild", "guilt", "guise", "gulch", "gully", "gumbo", "gummy", 
+            "gusto", "gusts", "gusty", "gutsy", "habit", "house", "human", "ideal", "image", "index", 
+            "inner", "input", "irony", "issue", "ivory", "jeans", "joint", "judge", "juice", "juicy", 
+            "karma", "kneel", "knife", "knock", "known", "knows", "label", "labor", "laden", "lance", 
+            "large", "laser", "later", "latex", "laugh", "layer", "learn", "lease", "least", "leave", 
+            "legal", "lemon", "level", "lever", "light", "limit", "linen", "liner", "links", "lions", 
+            "logic", "login", "logos", "loose", "loyal", "lucky", "lunar", "lunch", "lungs", "lying", 
+            "macro", "magic", "major", "maker", "makes", "manor", "maple", "march", "marks", "marry", 
+            "match", "maybe", "mayor", "meant", "medal", "media", "medic", "mercy", "merge", "merit", 
+            "metal", "micro", "midst", "might", "miles", "minor", "minus", "mixed", "mixer", "mixes", 
+            "modal", "model", "modem", "modes", "moist", "money", "month", "moody", "moral", "motor", 
+            "mount", "mouse", "mouth", "moved", "mover", "moves", "movie", "muddy", "muggy", "mulch", 
+            "mummy", "munch", "mural", "murky", "music", "musty", "naive", "naked", "nasty", "natal", 
+            "naval", "navel", "needs", "needy", "nerve", "nervy", "never", "nexus", "niche", "night", 
+            "ninja", "ninth", "noble", "nodes", "noise", "noisy", "nomad", "north", "notch", "noted", 
+            "notes", "novel", "nurse", "nylon", "ocean", "offer", "often", "older", "olive", "omega", 
+            "onion", "onset", "opens", "opera", "orbit", "order", "organ", "other", "ought", "ounce", 
+            "outer", "owned", "owner", "oxide", "ozone", "paddy", "pagan", "pages", "pains", "paint", 
+            "pairs", "palms", "panel", "panic", "pants", "paper", "parks", "parry", "parts", "party", 
+            "pasta", "paste", "pasty", "patch", "paths", "patio", "patty", "pause", "peace", "peach", 
+            "peaks", "pearl", "pedal", "peers", "penny", "perch", "peril", "perky", "pesky", "petal", 
+            "phase", "phone", "photo", "piano", "picks", "picky", "piece", "piety", "piggy", "pikes", 
+            "pilot", "pinch", "pines", "pinky", "pinto", "pints", "pious", "pipes", "pique", "pitch", 
+            "pithy", "pivot", "pixel", "pixie", "pizza", "place", "plaid", "plain", "plait", "plane", 
+            "plank", "plans", "plant", "plate", "plays", "plaza", "plead", "pleas", "pleat", "pluck", 
+            "plugs", "plumb", "plume", "plump", "plums", "plush", "poach", "point", "poise", "poker", 
+            "polar", "poles", "polka", "polls", "polyp", "ponds", "pooch", "pools", "poppy", "porch", 
+            "pores", "pound", "pours", "power", "prank", "prawn", "prays", "press", "price", "prick", 
+            "pride", "dried", "prime", "primo", "primp", "print", "prior", "prism", "privy", "prize", 
+            "queen", "query", "quest", "queue", "quick", "quiet", "quilt", "quite", "quote", "radar", 
+            "radio", "raise", "rally", "ranch", "range", "rapid", "ratio", "reach", "react", "ready", 
+            "realm", "rebel", "refer", "reign", "relax", "relay", "remix", "renew", "reply", "reset", 
+            "retry", "reuse", "rhino", "rhyme", "rider", "ridge", "rifle", "right", "rigid", "rings", 
+            "rinse", "risen", "riser", "rises", "risks", "risky", "rival", "river", "roads", "robot", 
+            "rocks", "rocky", "rogue", "roles", "rolls", "roman", "roofs", "rooms", "roomy", "roots", 
+            "ropes", "roses", "rough", "round", "route", "rover", "royal", "rugby", "ruins", "ruled", 
+            "ruler", "rules", "rural", "sadly", "safer", "salad", "sales", "salon", "salsa", "salts", 
+            "salty", "sands", "sandy", "satin", "sauce", "saucy", "saved", "saver", "saves", "scale", 
+            "scalp", "scaly", "scamp", "scans", "scant", "scare", "scarf", "scars", "scary", "scene", 
+            "scent", "schwa", "scion", "scoff", "scold", "scone", "scoop", "scoot", "scope", "score", 
+            "scorn", "scour", "scout", "scowl", "scrap", "scream", "screw", "scrip", "scrub", "scuba", 
+            "scuff", "seals", "seams", "seamy", "seats", "seven", "shade", "shadow", "shady", "shaft", 
+            "shake", "shaky", "shale", "shall", "shalt", "shame", "shams", "shank", "shape", "shard", 
+            "share", "shark", "sharp", "shave", "shawl", "sheaf", "shear", "sheds", "sheen", "sheep", 
+            "sheer", "sheet", "shelf", "shell", "shift", "shine", "shins", "shiny", "ships", "shire", 
+            "shirk", "shirt", "shock", "shoes", "shone", "shook", "shoot", "shops", "shore", "shorn", 
+            "short", "shout", "shove", "shown", "shows", "showy", "shred", "shrew", "shrimp", "shrub", 
+            "shrug", "shunp", "shuns", "shunt", "shush", "shute", "shuts", "shwer", "shyly", "sibyl", 
+            "since", "sinew", "singe", "single", "sinks", "sinus", "siren", "sites", "sixes", "sixth", 
+            "sixty", "sized", "sizer", "sizes", "skate", "skews", "skids", "skied", "skier", "skies", 
+            "skiff", "skims", "skins", "skips", "skirl", "skirt", "skits", "skive", "skoal", "skulk", 
+            "skull", "skunk", "slabs", "slack", "slags", "slain", "slake", "slams", "slang", "slant", 
+            "slaps", "slash", "slate", "slats", "slaty", "slave", "slaws", "slays", "sleds", "sleek", 
+            "sleep", "sleet", "slept", "slice", "slick", "slide", "slime", "slimy", "sling", "slink", 
+            "slips", "slipt", "slits", "sloan", "slobs", "sloes", "slogs", "sloop", "slope", "slops", 
+            "slosh", "sloth", "slots", "small", "smart", "smash", "smear", "smell", "smelt", "smile", 
+            "smirk", "smite", "smith", "smock", "smoke", "smoky", "smote", "smudge", "snack", "snags", 
+            "snail", "snake", "snaky", "snaps", "snare", "snarl", "sneak", "sneer", "sniff", "snipe", 
+            "snips", "snobs", "snood", "snoop", "snoot", "snows", "snowy", "snubad", "snuck", "snuff", 
+            "soaks", "soaps", "soapy", "soars", "sober", "solar", "solid", "solve", "sonar", "songs", 
+            "sonic", "sonny", "sorry", "sorts", "sound", "soups", "soupy", "south", "space", "spade", 
+            "spank", "spans", "spare", "spark", "spars", "spasm", "spats", "spawn", "speak", "spear", 
+            "speck", "specs", "speed", "spell", "spend", "spent", "sperm", "spews", "spice", "spicy", 
+            "spider", "spied", "spiel", "spies", "spike", "spiky", "spill", "spilt", "spine", "spins", 
+            "spiny", "spire", "spirt", "spite", "spits", "spitz", "splay", "split", "spoil", "spoke", 
+            "spoof", "spook", "spool", "spoon", "spoor", "spore", "sport", "spots", "spout", "spray", 
+            "spree", "sprig", "sprit", "sprod", "sprog", "sprug", "spuds", "spunk", "spurs", "spurt", 
+            "squad", "squat", "squaw", "squib", "squid", "stabs", "stack", "stade", "staff", "stage", 
+            "stags", "stagy", "staid", "stain", "stair", "stake", "stale", "stalk", "stall", "stamp", 
+            "stand", "stane", "stang", "stank", "stans", "stare", "stark", "starn", "stars", "start", 
+            "stash", "state", "stats", "stave", "staws", "stays", "stead", "steak", "steal", "steam", 
+            "steed", "steel", "steep", "steer", "stein", "stela", "stele", "stell", "stems", "steno", 
+            "steps", "stept", "stere", "stern", "stews", "stick", "stied", "sties", "stiff", "stile", 
+            "still", "stilt", "stims", "sting", "stink", "stint", "stipe", "stire", "stirk", "stirs", 
+            "stock", "stoep", "stoic", "stoke", "stoker", "stokes", "stole", "stoma", "stomp", "stone", 
+            "stony", "stood", "stook", "stool", "stoop", "stoor", "stope", "stops", "stopt", "store", 
+            "stork", "storm", "story", "stote", "stots", "stoun", "stoup", "stour", "stout", "stove", 
+            "stows", "strad", "strae", "shrag", "strap", "straw", "stray", "strew", "stria", "strict", 
+            "stride", "strig", "shrimp", "strips", "strive", "stroke", "strop", "strow", "stroy", 
+            "strum", "strut", "stubs", "stuck", "studs", "study", "stuff", "stump", "stung", "stunk", 
+            "stuns", "stunt", "stupa", "style", "styli", "stylo", "suave", "sugar", "suite", "suits", 
+            "sunny", "super", "surge", "sushi", "swear", "sweat", "sweep", "sweet", "swell", "swept", 
+            "swift", "swill", "swims", "swine", "swing", "swipe", "swirl", "swish", "swiss", "sword", 
+            "swore", "sworn", "swum", "swung", "syrup", "table", "taboo", "tacit", "tacks", "tacky", 
+            "taffy", "tails", "taint", "taken", "taker", "takes", "talc", "tale", "tales", "talks", 
+            "talky", "tally", "talon", "tamer", "tames", "tango", "tangy", "tanks", "taped", "taper", 
+            "tapes", "tapir", "tardy", "tarot", "tarry", "tart", "tarts", "tasks", "taste", "tasty", 
+            "taunt", "taupe", "tavern", "taxed", "taxes", "taxis", "teach", "teams", "tears", "teary", 
+            "tease", "techs", "techy", "teddy", "teems", "teens", "teeny", "teeth", "teles", "telex", 
+            "tells", "telly", "tempo", "tempt", "tench", "tends", "tenet", "tennis", "tenon", "tenor", 
+            "tense", "tenth", "tents", "tepee", "tepid", "terms", "terra", "terry", "terse", "tesla", 
+            "tested", "tester", "testes", "testis", "tests", "testy", "texts", "thank", "thaws", 
+            "theft", "their", "theme", "there", "therm", "theta", "thews", "thick", "thief", "thigh", 
+            "thing", "think", "thins", "third", "thong", "thorn", "those", "three", "threw", "throb", 
+            "throe", "throw", "thrum", "thrush", "thrust", "thuds", "thugs", "thumb", "thump", "thung", 
+            "thunk", "thurl", "thurs", "thwac", "thwack", "thway", "thoke", "tiger", "tight", "tiles", 
+            "timer", "times", "timid", "tinge", "tipsy", "tired", "tires", "titan", "title", "toads", 
+            "toast", "today", "token", "tones", "tonic", "tools", "tooth", "topic", "torch", "total", 
+            "touch", "tough", "tours", "towel", "tower", "towns", "toxic", "toxin", "trace", "track", 
+            "trade", "trail", "train", "trait", "tramp", "traps", "trash", "trawl", "tread", "treat", 
+            "trees", "trend", "triad", "trial", "tribe", "trick", "tried", "tries", "tripe", "trips", 
+            "trite", "troll", "troop", "trope", "trout", "trove", "truce", "truck", "trued", "truer", 
+            "trues", "truly", "trump", "trunk", "truss", "trust", "truth", "tryst", "tubal", "tubas", 
+            "tubby", "tubes", "tucks", "tudor", "tufts", "tulip", "tummy", "tumor", "tuned", "tuner", 
+            "tunes", "tunic", "tunnel", "turbo", "turfs", "turkey", "turns", "tusk", "tusks", "tutor", 
+            "tutus", "tuxes", "twain", "twang", "tweak", "tweed", "tweet", "twerk", "twerp", "twice", 
+            "twigs", "twill", "twine", "twiny", "twink", "twins", "twirl", "twist", "twits", "twixt", 
+            "tying", "tykes", "typed", "types", "typic", "typos", "tyres", "tyros", "tythe", "udder", 
+            "ulcer", "ultra", "uncle", "under", "undue", "unfit", "union", "unite", "units", "unity", 
+            "until", "upper", "upset", "urban", "urged", "urges", "urine", "usage", "using", "usual", 
+            "usurp", "usury", "utter", "vader", "vague", "valet", "valid", "value", "valve", "vapor", 
+            "vases", "vault", "vector", "vegan", "venom", "vents", "venue", "verbs", "verge", "verse", 
+            "verso", "verve", "vesta", "vests", "vetch", "vexed", "vexes", "vials", "vibes", "vicar", 
+            "vices", "video", "views", "vigil", "vigor", "villa", "vines", "vinyl", "viola", "viols", 
+            "viper", "vireo", "virus", "visas", "visit", "visor", "vista", "vital", "vivid", "vixen", 
+            "vocab", "vocal", "vodka", "vogue", "voice", "voids", "voila", "voile", "volts", "vomit", 
+            "voted", "voter", "votes", "vouch", "vowed", "vowel", "vowls", "vroom", "vrows", "vying", 
+            "wader", "wades", "wafer", "wager", "wages", "wagon", "wails", "waist", "waits", "waive", 
+            "waked", "waken", "wakes", "walks", "walky", "walls", "walrus", "wands", "waned", "wanes", 
+            "wanna", "wants", "wards", "wares", "warms", "warns", "warps", "worry", "worse", "worst", 
+            "worth", "would", "wound", "woven", "wreck", "wrist", "write", "wrong", "wrote", "wrung", 
+            "yacht", "yards", "years", "yeast", "yield", "young", "yours", "youth", "yummy", "zebra", 
+            "zeros", "zesty", "zilch", "zones"
+        ];
+
+        // Global Application State Variables
+        const MAX_GUESSES = 6;
+        const WORD_LENGTH = 5;
+        
+        let targetWord = "";
+        let currentGuess = "";
+        let guesses = [];
+        let gameEnded = false;
+
+        const LETTER_STATE_WEIGHT = { 'correct': 3, 'present': 2, 'absent': 1, '': 0 };
+
+        // Core UI DOM Elements
+        const gridElement = document.getElementById("grid");
+        const overlayElement = document.getElementById("overlay");
+        const modalTitle = document.getElementById("modal-title");
+        const modalDesc = document.getElementById("modal-desc");
+        const toastElement = document.getElementById("toast");
+        const playAgainBtn = document.getElementById("play-again-btn");
+
+        /**
+         * System initialization routine establishing structure and events.
+         */
+        function initGame() {
+            gridElement.innerHTML = "";
+            guesses = [];
+            currentGuess = "";
+            gameEnded = false;
+
+            targetWord = WORD_LIST[Math.floor(Math.random() * WORD_LIST.length)].toLowerCase();
+
+            for (let r = 0; r < MAX_GUESSES; r++) {
+                const row = document.createElement("div");
+                row.className = "grid-row";
+                for (let c = 0; c < WORD_LENGTH; c++) {
+                    const tile = document.createElement("div");
+                    tile.className = "tile";
+                    row.appendChild(tile);
+                }
+                gridElement.appendChild(row);
+            }
+
+            document.querySelectorAll(".key").forEach(key => {
+                key.classList.remove("correct", "present", "absent");
+            });
+
+            overlayElement.style.display = "none";
+        }
+
+        /**
+         * Update current active playing row visuals matching current typing state.
+         */
+        function updateGridUI() {
+            const rowIdx = guesses.length;
+            if (rowIdx >= MAX_GUESSES) return;
+
+            const row = gridElement.children[rowIdx];
+            for (let c = 0; c < WORD_LENGTH; c++) {
+                const tile = row.children[c];
+                const letter = currentGuess[c] || "";
+                
+                tile.textContent = letter;
+                if (letter) {
+                    tile.setAttribute("data-state", "tardy");
+                } else {
+                    tile.removeAttribute("data-state");
+                }
+            }
+        }
+
+        /**
+         * Process character validation logic, animations, and evaluation routines.
+         */
+        function processSubmission() {
+            if (currentGuess.length !== WORD_LENGTH) return;
+
+            const normalizedGuess = currentGuess.toLowerCase();
+
+            if (!WORD_LIST.includes(normalizedGuess)) {
+                triggerToastAnimation("ERR: BAD WORD");
+                return;
+            }
+
+            const activeRowIdx = guesses.length;
+            const rowNode = gridElement.children[activeRowIdx];
+            
+            let targetLetterCounts = {};
+            for (let char of targetWord) {
+                targetLetterCounts[char] = (targetLetterCounts[char] || 0) + 1;
+            }
+
+            let matches = Array(WORD_LENGTH).fill("absent");
+
+            // Pass 1: Exact matches
+            for (let i = 0; i < WORD_LENGTH; i++) {
+                if (normalizedGuess[i] === targetWord[i]) {
+                    matches[i] = "correct";
+                    targetLetterCounts[normalizedGuess[i]]--;
+                }
+            }
+
+            // Pass 2: Partial matches
+            for (let i = 0; i < WORD_LENGTH; i++) {
+                if (matches[i] !== "correct") {
+                    const letter = normalizedGuess[i];
+                    if (targetLetterCounts[letter] && targetLetterCounts[letter] > 0) {
+                        matches[i] = "present";
+                        targetLetterCounts[letter]--;
+                    }
+                }
+            }
+
+            guesses.push(normalizedGuess);
+            currentGuess = ""; 
+
+            // Execute retro arcade flipping effects
+            for (let i = 0; i < WORD_LENGTH; i++) {
+                const tile = rowNode.children[i];
+                const computedState = matches[i];
+                const charVal = normalizedGuess[i];
+
+                setTimeout(() => {
+                    tile.classList.add("flip");
+
+                    setTimeout(() => {
+                        tile.classList.remove("flip");
+                        tile.classList.add(computedState);
+                        
+                        updateKeyboardState(charVal, computedState);
+
+                        if (i === WORD_LENGTH - 1) {
+                            evaluateMatchConditions(normalizedGuess);
+                        }
+                    }, 250);
+
+                }, i * 200);
+            }
+        }
+
+        function updateKeyboardState(letter, newState) {
+            const keyButton = document.querySelector(`.key[data-key="${letter}"]`);
+            if (!keyButton) return;
+
+            let existingState = "";
+            if (keyButton.classList.contains("correct")) existingState = "correct";
+            else if (keyButton.classList.contains("present")) existingState = "present";
+            else if (keyButton.classList.contains("absent")) existingState = "absent";
+
+            if (LETTER_STATE_WEIGHT[newState] > LETTER_STATE_WEIGHT[existingState]) {
+                keyButton.classList.remove("correct", "present", "absent");
+                keyButton.classList.add(newState);
+            }
+        }
+
+        function evaluateMatchConditions(lastGuess) {
+            if (lastGuess === targetWord) {
+                endGame(true, `STAGE CLEAR!<br><br>ATTEMPTS USED: 0${guesses.length} / 06`);
+            } else if (guesses.length >= MAX_GUESSES) {
+                endGame(false, `GAME OVER<br><br>CORRECT WORD IS:<br><span style="color:#ff007f; font-size:16px;">${targetWord.toUpperCase()}</span>`);
+            }
+        }
+
+        function endGame(isWin, descriptions) {
+            gameEnded = true;
+            setTimeout(() => {
+                modalTitle.textContent = isWin ? "SUCCESS" : "SYSTEM FAILURE";
+                modalDesc.innerHTML = descriptions;
+                overlayElement.style.display = "flex";
+            }, 500);
+        }
+
+        function handleInput(key) {
+            if (gameEnded) return;
+
+            if (key === "enter" || key === "Enter") {
+                processSubmission();
+            } else if (key === "backspace" || key === "Backspace" || key === "DEL" || key === "⌫") {
+                if (currentGuess.length > 0) {
+                    currentGuess = currentGuess.slice(0, -1);
+                    updateGridUI();
+                }
+            } else if (/^[a-z]$/i.test(key)) {
+                if (currentGuess.length < WORD_LENGTH) {
+                    currentGuess += key.toLowerCase();
+                    updateGridUI();
+                }
+            }
+        }
+
+        function triggerToastAnimation(message) {
+            toastElement.textContent = message;
+            toastElement.style.opacity = "1";
+            setTimeout(() => {
+                toastElement.style.opacity = "0";
+            }, 1800);
+        }
+
+        // Event Handling Binding
+        window.addEventListener("keydown", (e) => {
+            handleInput(e.key);
+        });
+
+        document.getElementById("keyboard").addEventListener("click", (e) => {
+            const target = e.target.closest(".key");
+            if (target) {
+                const keyVal = target.getAttribute("data-key");
+                handleInput(keyVal);
+            }
+        });
+
+        playAgainBtn.addEventListener("click", initGame);
+        window.addEventListener("DOMContentLoaded", initGame);
+    </script>
+</body>
+</html>
